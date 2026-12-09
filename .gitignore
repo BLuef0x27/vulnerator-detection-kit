@@ -1,0 +1,41 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfplan
+
+# Secrets and local env
+.env
+.env.*
+!*.template
+*.pem
+*.key
+*.p12
+secrets/
+*.secret
+credentials*
+planted/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+.venv/
+
+# Honeypot runtime
+deception/honeypot/honeypot.env
+deception/honeypot/logs/

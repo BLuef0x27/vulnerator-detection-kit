@@ -1,0 +1,23 @@
+``` vulnerator-detection-kit - Splunk, aws:cloudtrail.
+    vulnerator-ai carries AWS credentials (AWS_ACCESS_KEY_ID / _SECRET / _SESSION_TOKEN in
+    .env.example) and drives cloud recon/privesc through Prowler and an aws-pacu-privesc
+    skill. When the OODA loop points that at a cloud account it produces a burst of
+    enumeration and describe/list calls far faster than a human, often spraying several
+    principals. Needs the Splunk Add-on for AWS (sourcetype=aws:cloudtrail). Change
+    index=aws to your CloudTrail index. Save as a scheduled search (cron */5 * * * *,
+    range -10m, trigger when results > 0). Baseline and tune thresholds for your estate. ```
+index=aws sourcetype=aws:cloudtrail
+    (eventName=Describe* OR eventName=List* OR eventName=Get* OR eventName=AssumeRole
+     OR errorCode=AccessDenied OR errorCode=UnauthorizedOperation OR eventName=GetCallerIdentity)
+| bucket _time span=5m
+| stats count as requests
+        dc(eventName) as distinct_api_calls
+        dc(userIdentity.arn) as distinct_identities
+        dc(eventSource) as distinct_services
+        values(sourceIPAddress) as src_ips
+        values(userAgent) as user_agents
+        by _time
+| where requests > 50 AND distinct_api_calls > 20 AND distinct_services > 5
+| eval sprayed_identities=if(distinct_identities > 10, "yes", "no")
+| eval note="High-velocity multi-service cloud recon (Prowler/Pacu-style). Confirm it is not your own scanner."
+| sort - requests

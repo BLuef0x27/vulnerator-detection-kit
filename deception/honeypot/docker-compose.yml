@@ -1,0 +1,32 @@
+# vulnerator-detection-kit honeypot - hardened container.
+# Non-root, read-only root filesystem, all Linux capabilities dropped, no privilege
+# escalation, logs on a tmpfs. Bound to 127.0.0.1 by default: put it behind your own
+# reverse proxy / sensor segment before exposing it, and isolate it from real assets.
+services:
+  honeypot:
+    build:
+      context: ..
+      dockerfile: honeypot/Dockerfile
+    image: vulnerator-detection-honeypot:latest
+    container_name: vulnerator-honeypot
+    # Optional: copy honeypot.env.example to honeypot.env and set real canary values.
+    env_file:
+      - path: honeypot.env
+        required: false
+    environment:
+      HONEYPOT_HOST: "0.0.0.0"
+      HONEYPOT_PORT: "8080"
+      # Set these from your Terraform decoy outputs or canarytokens.org for live use:
+      CANARY_AWS_ACCESS_KEY_ID: "${CANARY_AWS_ACCESS_KEY_ID:-}"
+      CANARY_AWS_SECRET_ACCESS_KEY: "${CANARY_AWS_SECRET_ACCESS_KEY:-}"
+      CANARY_INTERNAL_TOKEN: "${CANARY_INTERNAL_TOKEN:-}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /app/logs:uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

@@ -1,0 +1,30 @@
+// vulnerator-detection-kit - Microsoft Sentinel / Defender XDR (Advanced Hunting)
+// Web access logs: the VulneratorAI identity User-Agent (high confidence), plus a
+// correlated path-diversity branch for runs that arrive via raw tool UAs.
+//
+// Point cs-User-Agent / cs-uri-stem at your web table (W3CIISLog, AppGatewayAccessLog,
+// AzureDiagnostics WAF, or a custom web log). Baseline 7-30 days before enabling.
+// Verified indicator provenance: see detections/VULNERATOR-IOCs.md.
+let lookback = 1d;
+let window = 10m;
+let PathDiversity = 15;            // distinct paths from one source inside the window
+W3CIISLog
+| where TimeGenerated > ago(lookback)
+| extend ua = tostring(csUserAgent), src = tostring(cIP), path = tostring(csUriStem)
+// Branch A - the fixed identity UA: a single, high-confidence hit is enough.
+| extend is_vulnerator_ua = ua has "VulneratorAI"
+// Branch B - raw pentest-tool UAs (fire behaviorally when A is absent).
+| extend is_tool_ua = ua matches regex @"(?i)sqlmap/|nuclei|ffuf/|WhatWeb/|wpscan|gobuster|Nikto|HeadlessChrome"
+| where is_vulnerator_ua or is_tool_ua
+| summarize
+    Requests = count(),
+    UserAgents = dcount(ua),
+    Paths = dcount(path),
+    HardUA = countif(is_vulnerator_ua),
+    SampleUAs = make_set(ua, 8),
+    SamplePaths = make_set(path, 12)
+    by src, bin(TimeGenerated, window)
+// Alert if the identity UA appeared at all, or a tool-UA source showed recon-style breadth.
+| where HardUA > 0 or (Requests > 50 and Paths > PathDiversity and UserAgents > 3)
+| extend Confidence = iff(HardUA > 0, "high (VulneratorAI identity UA)", "medium (OODA tool/path burst)")
+| order by HardUA desc, Requests desc

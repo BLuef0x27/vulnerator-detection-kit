@@ -1,0 +1,191 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  yaml-jsonl:
+    name: YAML and JSONL syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install validators
+        run: pip install pyyaml==6.0.2 yamllint==1.35.1
+
+      - name: yamllint
+        run: |
+          yamllint -d '{extends: relaxed, rules: {line-length: disable}}' \
+            .github/workflows detections
+
+      - name: Parse every YAML document (yaml.safe_load_all)
+        run: |
+          python - <<'PY'
+          import pathlib, sys, yaml
+          failed = False
+          files = [p for p in pathlib.Path(".").rglob("*") if p.suffix in {".yml", ".yaml"} and ".git" not in p.parts]
+          for path in sorted(files):
+              try:
+                  docs = [d for d in yaml.safe_load_all(path.read_text()) if d is not None]
+                  print(f"ok   {path} ({len(docs)} document(s))")
+              except yaml.YAMLError as exc:
+                  failed = True
+                  print(f"FAIL {path}: {exc}")
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Check Sigma rule required fields
+        run: |
+          python - <<'PY'
+          import sys, uuid, yaml
+          path = "detections/siem-edr/sigma-vulnerator-behavioral.yml"
+          required = {"title", "id", "logsource", "detection", "level"}
+          failed = False
+          for doc in yaml.safe_load_all(open(path)):
+              missing = required - doc.keys()
+              if missing or "condition" not in doc["detection"]:
+                  failed = True
+                  print(f"FAIL {doc.get('title')}: missing {sorted(missing) or ['detection.condition']}")
+                  continue
+              uuid.UUID(doc["id"])
+              print(f"ok   {doc['title']}")
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Validate JSONL (one JSON object per line)
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          failed = False
+          for path in sorted(pathlib.Path(".").rglob("*.jsonl")):
+              if ".git" in path.parts or "logs" in path.parts:
+                  continue
+              for n, line in enumerate(path.read_text().splitlines(), 1):
+                  if not line.strip():
+                      continue
+                  try:
+                      if not isinstance(json.loads(line), dict):
+                          raise ValueError("line is not a JSON object")
+                  except ValueError as exc:
+                      failed = True
+                      print(f"FAIL {path}:{n}: {exc}")
+              print(f"checked {path}")
+          sys.exit(1 if failed else 0)
+          PY
+
+  dashboards:
+    name: Dashboards parse and match detection thresholds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Parse dashboards and check thresholds
+        run: |
+          python3 -I - <<'PY'
+          import json, re, sys
+          import xml.etree.ElementTree as ET
+
+          wb = json.load(open("dashboards/sentinel/vulnerator-detection-workbook.json"))
+          assert wb["version"] == "Notebook/1.0", "workbook version"
+          xml_root = ET.parse("dashboards/splunk/vulnerator_detection_overview.xml").getroot()
+          assert xml_root.tag == "form", "splunk root element"
+          print(f"ok   workbook items={len(wb['items'])}, splunk panels={len(xml_root.findall('.//panel'))}")
+
+          rule = open("detections/siem-edr/splunk-cloud-identity-velocity.spl").read()
+          splunk = open("dashboards/splunk/vulnerator_detection_overview.xml").read()
+          kql = json.dumps(wb)
+          failed = False
+          for name, pattern in [("requests", r"requests > (\d+)"), ("identities", r"(?:distinct_)?identities > (\d+)")]:
+              want = set(re.findall(pattern, rule))
+              got = set(re.findall(pattern, splunk))
+              if not want or got != want:
+                  failed = True
+                  print(f"FAIL splunk dashboard {name} threshold {got} != rule {want}")
+          for label, pattern, want in [("Requests", r"Requests > (\d+)", "50"), ("Identities", r"Identities > (\d+)", "10"), ("UserAgents", r"UserAgents > (\d+)", "3")]:
+              got = set(re.findall(pattern, kql))
+              if got != {want}:
+                  failed = True
+                  print(f"FAIL workbook {label} threshold {got} != {{{want}}}")
+          sys.exit(1 if failed else 0)
+          PY
+
+  honeypot:
+    name: Honeypot tests and container smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Unit and end-to-end tests
+        run: python -I -m unittest discover -s deception/honeypot/tests -v
+
+      - name: Compose file is valid
+        working-directory: deception/honeypot
+        run: docker compose config -q
+
+      - name: Build and run the hardened container
+        working-directory: deception/honeypot
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 1
+          done
+
+      - name: Smoke test routes and event tagging
+        working-directory: deception/honeypot
+        run: |
+          set -euo pipefail
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/.env.backup)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -A 'VulneratorAI' http://127.0.0.1:8080/.git/config)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/internal/debug-export)" = 401
+          curl -sI http://127.0.0.1:8080/ | grep -qx $'Server: nginx/1.24.0\r'
+          docker compose exec -T honeypot python3 -I /app/honeypot.py summarize | tee summary.txt
+          grep -q lure_env summary.txt
+          grep -q vulnerator_user_agent summary.txt
+          grep -q internal_api_probe summary.txt
+
+      - name: Container runs as non-root with a read-only root filesystem
+        working-directory: deception/honeypot
+        run: |
+          test "$(docker compose exec -T honeypot id -u)" != 0
+          ! docker compose exec -T honeypot sh -c 'touch /app/x' 2>/dev/null
+
+      - name: Container logs on failure
+        if: failure()
+        working-directory: deception/honeypot
+        run: docker compose logs
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deception/canaries/terraform
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (no backend)
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate

@@ -1,0 +1,138 @@
+# vulnerator-detection-kit - Sigma rule collection (three rules, one YAML document each).
+# Convert with sigma-cli, e.g.:
+#   sigma convert -t splunk -p sysmon   detections/siem-edr/sigma-vulnerator-behavioral.yml
+#   sigma convert -t kusto  -p microsoft_xdr detections/siem-edr/sigma-vulnerator-behavioral.yml
+title: VulneratorAI Identity User-Agent in Web Traffic
+id: 7b2d1f44-3c6a-4e19-9a8c-2f5b7d0e1a63
+status: experimental
+description: |
+  Detects HTTP requests carrying the fixed VulneratorAI identity User-Agent.
+  vulnerator-ai (github.com/irraz/vulnerator-ai) applies this User-Agent to its
+  web tooling and browser unconditionally by design (docker/kali/signature.py;
+  docs/security.md); it has no override or disable path, so unlike most agents
+  this is a high-confidence indicator of a vulnerator-ai engagement against you.
+references:
+  - https://github.com/BLuef0x27/vulnerator-detection-kit
+  - https://github.com/irraz/vulnerator-ai
+author: vulnerator-detection-kit contributors
+date: 2026-12-09
+tags:
+  - attack.reconnaissance
+  - attack.t1595
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-user-agent|contains: 'VulneratorAI'
+  condition: selection
+falsepositives:
+  - Authorized internal vulnerator-ai assessments (allow-list the assessment source IP)
+level: high
+---
+title: Web/App Runtime Spawning Shell or Recon Tool (vulnerator-ai Execution Chain)
+id: a1c9e8d2-5b74-4f31-8e26-9d0c3a6b5f14
+status: experimental
+description: |
+  Detects a web server or application runtime process spawning a shell or an
+  offensive recon tool, or a command line carrying vulnerator-ai markers. When
+  the OODA agent turns a web vulnerability into command execution, or when the
+  Kali MCP server (kali_mcp_server.py) drives tools on a host, this chain fires.
+references:
+  - https://github.com/BLuef0x27/vulnerator-detection-kit
+author: vulnerator-detection-kit contributors
+date: 2026-12-09
+tags:
+  - attack.persistence
+  - attack.t1505.003
+  - attack.execution
+  - attack.t1059
+  - attack.reconnaissance
+  - attack.t1595
+logsource:
+  category: process_creation
+detection:
+  selection_parent:
+    ParentImage|endswith:
+      - '/httpd'
+      - '/apache2'
+      - '/nginx'
+      - '\nginx.exe'
+      - '/node'
+      - '\node.exe'
+      - '/php-fpm'
+      - '/php-cgi'
+      - '/java'
+      - '\java.exe'
+      - '\w3wp.exe'
+      - '/tomcat'
+  selection_child:
+    Image|endswith:
+      - '/bash'
+      - '/sh'
+      - '/dash'
+      - '/zsh'
+      - '\cmd.exe'
+      - '\powershell.exe'
+      - '\pwsh.exe'
+      - '/nmap'
+      - '/sqlmap'
+      - '/ffuf'
+      - '/nuclei'
+      - '/whatweb'
+      - '/wpscan'
+      - '/gobuster'
+      - '/curl'
+      - '/nc'
+      - '/ncat'
+  selection_marker:
+    CommandLine|contains:
+      - 'kali_run'
+      - 'kali_exec'
+      - 'VulneratorAI'
+      - 'kali_mcp_server'
+      - 'mcp_playwright_'
+  condition: (selection_parent and selection_child) or selection_marker
+falsepositives:
+  - Application health checks or deploy hooks that call curl from a Java/Node process
+  - Security teams running authorized vulnerator-ai assessments (allow-list the host)
+level: high
+---
+title: vulnerator-ai Operator Stack Host (containers, Hermes, MCP servers)
+id: c4e7a0b9-1d82-4a6f-b3e5-7c9f2d8a4b61
+status: experimental
+description: |
+  Detects a host running the vulnerator-ai stack itself: its pinned container
+  images (vulnerator-ai-kali/mcp/web/browser-view/caido-director:dev,
+  nousresearch/hermes-agent), the Hermes chat process, the Kali/Playwright MCP
+  servers, or the web observer client. Identifies a vulnerator-ai DEPLOYMENT
+  (a rogue console, an insider stack, a compromised jump host), not an inbound
+  attack. All image/name references verified in docker-compose.yml and docker/.
+references:
+  - https://github.com/BLuef0x27/vulnerator-detection-kit
+author: vulnerator-detection-kit contributors
+date: 2026-12-09
+tags:
+  - attack.resource-development
+  - attack.t1588.002
+  - attack.command-and-control
+  - attack.t1071.001
+logsource:
+  category: process_creation
+detection:
+  selection:
+    CommandLine|contains:
+      - 'vulnerator-ai-kali:dev'
+      - 'vulnerator-ai-mcp:dev'
+      - 'vulnerator-ai-web:dev'
+      - 'vulnerator-ai-browser-view:dev'
+      - 'vulnerator-ai-caido-director:dev'
+      - 'nousresearch/hermes-agent'
+      - 'kali_mcp_server.py'
+      - 'vulnerator_watch.py'
+      - 'hermes chat'
+  condition: selection
+falsepositives:
+  - Your own authorized vulnerator-ai assessment host (allow-list it by hostname)
+level: high

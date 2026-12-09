@@ -1,0 +1,76 @@
+<form version="1.1" theme="dark">
+  <label>vulnerator-ai Detection Overview</label>
+  <description>
+    Detection overview for vulnerator-ai. Thresholds are kept in sync with the kit's
+    detection rules: web OODA burst fires when requests > 50; cloud recon velocity fires
+    when requests > 50 and distinct_identities > 10. Set the index/sourcetype tokens to
+    match your estate. Ingest the honeypot log as sourcetype vulnerator:honeypot
+    (see props.conf).
+  </description>
+
+  <row>
+    <panel>
+      <title>VulneratorAI identity User-Agent (high confidence)</title>
+      <table>
+        <search>
+          <query>index=web (useragent=*VulneratorAI* OR http_user_agent=*VulneratorAI*)
+| stats count as requests dc(uri_path) as paths values(uri_path) as sample_paths by clientip
+| sort - requests</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>OODA web tool/path burst (requests > 50)</title>
+      <table>
+        <search>
+          <query>index=web
+| eval ua=lower(useragent)
+| where match(ua,"(?i)sqlmap/|nuclei|ffuf/|whatweb/|wpscan|gobuster|nikto|headlesschrome")
+| bucket _time span=10m
+| stats count as requests dc(useragent) as useragents dc(uri_path) as paths by clientip _time
+| where requests > 50 AND useragents > 3 AND paths > 15
+| sort - requests</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Cloud recon/privesc velocity (requests > 50 and distinct_identities > 10)</title>
+      <table>
+        <search>
+          <query>index=aws sourcetype=aws:cloudtrail (eventName=Describe* OR eventName=List* OR eventName=Get* OR eventName=AssumeRole)
+| bucket _time span=5m
+| stats count as requests dc(eventName) as distinct_api_calls dc('userIdentity.arn') as distinct_identities dc(eventSource) as distinct_services by _time
+| where requests > 50 AND distinct_api_calls > 20 AND distinct_identities > 10
+| sort - requests</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Honeypot high/critical events (canary reuse, prompt-injection lure)</title>
+      <table>
+        <search>
+          <query>sourcetype=vulnerator:honeypot severity IN ("high","critical")
+| table _time src_ip method path tags severity
+| sort - _time</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+</form>

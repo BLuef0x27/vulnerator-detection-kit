@@ -1,0 +1,30 @@
+// vulnerator-detection-kit - Microsoft Sentinel / Defender XDR (Advanced Hunting)
+// The OODA multi-tool burst: a single source driving many DISTINCT offensive tools
+// against one target in a short window - nmap -> whatweb -> nuclei -> ffuf -> sqlmap ->
+// headless browser - which is the fingerprint of the vulnerator-ai loop regardless of
+// the User-Agent values (works even if a fork strips the VulneratorAI UA).
+//
+// This variant uses web access logs; see sentinel-web-ua-signature.kql for the UA branch
+// and sigma-vulnerator-behavioral.yml (rule 2/3) for host process telemetry.
+let lookback = 1d;
+let window = 15m;
+let MinTools = 3;                 // distinct recognizable tool fingerprints from one source
+let MinRequests = 50;
+let tool = dynamic(["sqlmap", "nuclei", "ffuf", "whatweb", "wpscan", "gobuster", "nikto", "masscan", "HeadlessChrome", "VulneratorAI"]);
+W3CIISLog
+| where TimeGenerated > ago(lookback)
+| extend ua = tostring(csUserAgent), src = tostring(cIP), path = tostring(csUriStem)
+| extend ToolHit = set_intersect(tool, extract_all(@"(?i)(sqlmap|nuclei|ffuf|whatweb|wpscan|gobuster|nikto|masscan|HeadlessChrome|VulneratorAI)", ua))
+| where array_length(ToolHit) > 0
+| summarize
+    Requests = count(),
+    DistinctTools = dcount(tostring(ToolHit)),
+    Tools = make_set(ToolHit, 10),
+    Paths = dcount(path),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated)
+    by src, bin(TimeGenerated, window)
+| where DistinctTools >= MinTools and Requests > MinRequests
+| extend BurstSeconds = datetime_diff('second', LastSeen, FirstSeen)
+| project src, Requests, DistinctTools, Tools, Paths, BurstSeconds, FirstSeen, LastSeen
+| order by DistinctTools desc, Requests desc

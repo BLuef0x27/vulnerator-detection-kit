@@ -1,0 +1,20 @@
+``` vulnerator-detection-kit - Splunk, web access logs (UA signature + OODA burst).
+    Set index/sourcetype to match your web estate. Save as a scheduled search
+    (cron */5 * * * *, time range -15m, trigger when results > 0). The VulneratorAI
+    identity UA is high-confidence on a single hit; the tool/path-diversity branch
+    catches runs that arrive via raw tool UAs. Baseline 7-30 days, then tune. ```
+index=web (sourcetype=access_combined OR sourcetype=iis OR sourcetype=nginx:plus:kv)
+| eval ua=lower(useragent)
+| eval is_vulnerator_ua=if(like(ua,"%vulneratorai%"),1,0)
+| eval is_tool_ua=if(match(ua,"(?i)sqlmap/|nuclei|ffuf/|whatweb/|wpscan|gobuster|nikto|headlesschrome"),1,0)
+| where is_vulnerator_ua=1 OR is_tool_ua=1
+| bucket _time span=10m
+| stats count as requests
+        dc(useragent) as useragents
+        dc(uri_path) as paths
+        sum(is_vulnerator_ua) as hard_ua
+        values(useragent) as sample_uas
+        by clientip _time
+| where hard_ua > 0 OR (requests > 50 AND paths > 15 AND useragents > 3)
+| eval confidence=if(hard_ua > 0, "high (VulneratorAI identity UA)", "medium (OODA tool/path burst)")
+| sort - hard_ua - requests

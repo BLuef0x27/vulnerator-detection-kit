@@ -1,0 +1,47 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "## vulnerator-detection-kit\nDetection overview for vulnerator-ai (OODA LLM pentest agent).\n\n**Thresholds (kept in sync with the detection rules):** Requests > 50, Identities > 10, UserAgents > 3.\n\nThe `VulneratorAI` identity User-Agent is high-confidence on a single hit; the burst panels are the UA-independent behavioural fallback."
+      },
+      "name": "header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "W3CIISLog | where TimeGenerated > ago(1d) | extend ua=tostring(csUserAgent), src=tostring(cIP), path=tostring(csUriStem) | extend hard=ua has 'VulneratorAI' | extend toolua=ua matches regex @'(?i)sqlmap/|nuclei|ffuf/|WhatWeb/|wpscan|gobuster|Nikto|HeadlessChrome' | where hard or toolua | summarize Requests=count(), UserAgents=dcount(ua), Paths=dcount(path), HardUA=countif(hard) by src, bin(TimeGenerated,10m) | where HardUA > 0 or (Requests > 50 and UserAgents > 3 and Paths > 15)",
+        "size": 0,
+        "title": "VulneratorAI UA + OODA web burst (Requests > 50, UserAgents > 3)",
+        "queryType": 0
+      },
+      "name": "web-ua-signature"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AWSCloudTrail | where TimeGenerated > ago(1d) | where EventName startswith 'Describe' or EventName startswith 'List' or EventName startswith 'Get' or EventName == 'AssumeRole' | summarize Requests=count(), ApiCalls=dcount(EventName), Identities=dcount(UserIdentityArn), Services=dcount(EventSource) by bin(TimeGenerated,5m) | where Requests > 50 and ApiCalls > 20 and Identities > 10",
+        "size": 0,
+        "title": "Cloud recon/privesc velocity (Identities > 10)",
+        "queryType": 0
+      },
+      "name": "cloud-velocity"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "VulneratorHoneypot_CL | where severity_s in ('high','critical') | project TimeGenerated, src_ip_s, method_s, path_s, tags_s, severity_s | order by TimeGenerated desc",
+        "size": 0,
+        "title": "Honeypot high/critical events (canary reuse, prompt-injection)",
+        "queryType": 0
+      },
+      "name": "honeypot"
+    }
+  ],
+  "styleSettings": {},
+  "fallbackResourceIds": []
+}
