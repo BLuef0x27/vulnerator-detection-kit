@@ -69,6 +69,7 @@ detections/
     sigma-vulnerator-behavioral.yml        Sigma collection: UA, web→recon chain, operator stack
     sentinel-web-ua-signature.kql          Sentinel/Defender, web logs (VulneratorAI UA + burst)
     sentinel-vulnerator-ooda-burst.kql     Sentinel/Defender, UA-independent multi-tool burst
+    sentinel-cloud-identity-velocity.kql   Sentinel, AWSCloudTrail (Prowler/Pacu IAM velocity)
     splunk-web-ua-signature.spl            Splunk, web access logs
     splunk-cloud-identity-velocity.spl     Splunk, aws:cloudtrail (Prowler/Pacu velocity)
   waf-ids/
@@ -94,7 +95,11 @@ dashboards/
 **Microsoft Defender XDR / Sentinel.** Paste `sentinel-web-ua-signature.kql` and
 `sentinel-vulnerator-ooda-burst.kql` into Advanced Hunting, point them at your web table
 (`W3CIISLog`, App Gateway, WAF), baseline over 7–30 days, then save as custom detection
-rules. Add Sigma rules 2/3 for host process telemetry.
+rules. Add Sigma rules 2/3 for host process telemetry. If you ingest AWS CloudTrail into
+Sentinel (the AWS connector, `AWSCloudTrail` table), `sentinel-cloud-identity-velocity.kql`
+is the Sentinel twin of the Splunk cloud rule — same IAM recon/privesc burst; allow-list your
+own Prowler/ScoutSuite scanners first. (vulnerator-ai is AWS-scoped; it has no Entra/DC path,
+so the kit ships no Entra hunt for it.)
 
 **Splunk.** Set `index=web` / `index=aws` to match your estate and save
 `splunk-web-ua-signature.spl` and `splunk-cloud-identity-velocity.spl` as scheduled searches

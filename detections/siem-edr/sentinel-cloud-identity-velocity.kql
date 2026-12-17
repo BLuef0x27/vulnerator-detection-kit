@@ -1,0 +1,49 @@
+// =============================================================================
+// Vulnerator Kit - High-velocity AWS IAM recon / privesc (Sentinel twin)
+// Platform : Microsoft Sentinel. Table: AWSCloudTrail (AWS CloudTrail logs
+//            ingested via the Sentinel AWS / Amazon Web Services connector).
+// ATT&CK   : T1580 (Cloud Infrastructure Discovery), T1087.004 (Account
+//            Discovery: Cloud Account), T1078.004 (Valid Accounts: Cloud)
+// Purpose  : IDENTITY-PLANE hunt for an autonomous agent driving a cloud
+//            account. vulnerator-ai carries AWS credentials
+//            (AWS_ACCESS_KEY_ID / _SECRET / _SESSION_TOKEN in .env.example) and
+//            runs cloud recon/privesc through Prowler and an aws-pacu-privesc
+//            skill. Pointed at an account, its OODA loop produces a burst of
+//            describe/list/get calls across many services, far faster than a
+//            human, often spraying several principals. This is the Sentinel
+//            counterpart to splunk-cloud-identity-velocity.spl, for SOCs that
+//            ingest CloudTrail into Sentinel instead of (or as well as) Splunk.
+//            vulnerator-ai has NO documented Azure/Entra path - this kit does
+//            not ship an Entra hunt for it, because it would assert a capability
+//            the tool does not have.
+// Tuning   : Thresholds mirror the Splunk rule and the kit's workbook (requests
+//            > 50, distinct API calls > 20, distinct services > 5; identity
+//            spray flagged > 10). Your own Prowler/ScoutSuite/config scanners
+//            trip this too - allow-list their UserIdentityArn / SourceIpAddress
+//            before enabling, and baseline the thresholds to your estate.
+// =============================================================================
+let lookback = 1d;
+let bucket = 5m;
+AWSCloudTrail
+| where TimeGenerated > ago(lookback)
+| where EventName startswith "Describe" or EventName startswith "List"
+     or EventName startswith "Get" or EventName == "AssumeRole"
+     or ErrorCode in ("AccessDenied", "UnauthorizedOperation")
+| summarize
+    requests = count(),
+    distinct_api_calls = dcount(EventName),
+    distinct_identities = dcount(UserIdentityArn),
+    distinct_services = dcount(EventSource),
+    src_ips = make_set(SourceIpAddress, 20),
+    user_agents = make_set(UserAgent, 20),
+    denied = countif(isnotempty(ErrorCode)),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated)
+    by bin(TimeGenerated, bucket)
+| where requests > 50 and distinct_api_calls > 20 and distinct_services > 5
+| extend sprayed_identities = iff(distinct_identities > 10, "yes", "no")
+| extend note = "High-velocity multi-service cloud recon (Prowler/Pacu-style). Confirm it is not your own scanner."
+| project TimeGenerated, requests, distinct_api_calls, distinct_services,
+          distinct_identities, sprayed_identities, denied,
+          src_ips, user_agents, FirstSeen, LastSeen
+| sort by requests desc
