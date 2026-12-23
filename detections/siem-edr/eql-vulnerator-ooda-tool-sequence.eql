@@ -1,0 +1,11 @@
+// vulnerator-ai OODA multi-tool burst as a native EQL SEQUENCE: recon -> vuln-scan ->
+//   fuzz/exploit tooling run from one host inside a short window - the fingerprint of the
+//   vulnerator-ai loop regardless of User-Agent (works even if a fork strips the identity UA).
+//   This is the EDR/host twin of sentinel-vulnerator-ooda-burst.kql (which keys on web logs);
+//   a native EQL `sequence` expresses the multi-step progression Sigma cannot.
+// Platform : Elastic Security (EQL). Data: process events (ECS process.*).
+//            ATT&CK: T1595, T1046, T1190. Source: ../VULNERATOR-IOCs.md.
+sequence by host.id with maxspan=10m
+  [process where process.name in ("nmap","nmap.exe","masscan","naabu","rustscan")]
+  [process where process.name in ("whatweb","nuclei","nuclei.exe","httpx","wpscan","nikto")]
+  [process where process.name in ("ffuf","ffuf.exe","feroxbuster","gobuster","dirb","sqlmap")]

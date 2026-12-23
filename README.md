@@ -72,6 +72,8 @@ detections/
     sentinel-cloud-identity-velocity.kql   Sentinel, AWSCloudTrail (Prowler/Pacu IAM velocity)
     splunk-web-ua-signature.spl            Splunk, web access logs
     splunk-cloud-identity-velocity.spl     Splunk, aws:cloudtrail (Prowler/Pacu velocity)
+    eql-vulnerator-web-to-shell.eql        Elastic EQL: web runtime -> shell/recon (process)
+    eql-vulnerator-ooda-tool-sequence.eql  Elastic EQL sequence: recon -> scan -> fuzz (OODA burst)
   waf-ids/
     suricata-vulnerator.rules              SIDs 9002001-9002008
     modsecurity-vulnerator.conf            Rule IDs 990020-990023
@@ -85,7 +87,8 @@ deception/honeypot/
 dashboards/
   sentinel/vulnerator-detection-workbook.json
   splunk/vulnerator_detection_overview.xml + props.conf
-.github/workflows/validate.yml            YAML, Sigma, JSONL, Terraform, dashboard and honeypot checks
+docs/CONVERTING.md                        Convert the Sigma rules to SPL/KQL/EQL/ES|QL with sigma-cli
+.github/workflows/validate.yml            YAML, Sigma, JSONL, Terraform, dashboard, honeypot, EQL+Sigma-convert checks
 ```
 
 ## Quickstart
@@ -108,10 +111,13 @@ so the kit ships no Entra hunt for it.)
 **Sigma.**
 
 ```bash
-pip install sigma-cli
-sigma plugin install splunk microsoft365defender sysmon
-sigma convert -t splunk -p sysmon detections/siem-edr/sigma-vulnerator-behavioral.yml
+pip install sigma-cli pysigma-backend-splunk pysigma-backend-elasticsearch pysigma-pipeline-sysmon
+sigma convert -t splunk -p sysmon detections/siem-edr/sigma-vulnerator-behavioral.yml   # SPL
+sigma convert -t eql    -p sysmon detections/siem-edr/sigma-vulnerator-behavioral.yml   # Elastic EQL
 ```
+The Sigma rules convert to **Splunk, KQL, Elastic EQL/ES|QL/Lucene, QRadar, …** — full matrix in
+[`docs/CONVERTING.md`](docs/CONVERTING.md). Native Elastic **EQL** ships too
+(`detections/siem-edr/*.eql`), including the OODA multi-tool burst as a native `sequence`.
 
 ### 2. WAF / IDS
 

@@ -1,0 +1,8 @@
+// vulnerator-ai execution chain - a web/app runtime spawning a shell or recon tool: the
+//   typical on-target execution step when the OODA loop turns a web vulnerability into command
+//   execution.
+// Platform : Elastic Security (EQL). Data: process events (ECS process.*). ATT&CK: T1505.003, T1059.
+// Source   : mirrors the process_creation rule of sigma-vulnerator-behavioral.yml (convertible to
+//            EQL via `sigma convert -t eql -p sysmon`; see ../../docs/CONVERTING.md).
+process where process.parent.name in ("w3wp.exe","httpd.exe","nginx.exe","node.exe","php-cgi.exe","java.exe","tomcat9.exe","tomcat10.exe","python","python3","uwsgi") and
+  process.name in ("cmd.exe","powershell.exe","pwsh.exe","bash","sh","whoami.exe","net.exe","net1.exe","nltest.exe","nslookup.exe","curl.exe","certutil.exe","wget")
