@@ -88,6 +88,7 @@ dashboards/
   sentinel/vulnerator-detection-workbook.json
   splunk/vulnerator_detection_overview.xml + props.conf
 docs/CONVERTING.md                        Convert the Sigma rules to SPL/KQL/EQL/ES|QL with sigma-cli
+docs/enforcement.md                       What is safe to block/drop vs detect-only, + the SOAR response playbook
 .github/workflows/validate.yml            YAML, Sigma, JSONL, Terraform, dashboard, honeypot, EQL+Sigma-convert checks
 ```
 
